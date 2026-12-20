@@ -738,5 +738,28 @@ window.i18nLangs.en = {
     pfColTypeCount: 'Events of type',
     pfColEventCount: 'Total events',
     pfColActiveCount: 'Active',
-    pfColClosedCount: 'Closed'
+    pfColClosedCount: 'Closed',
+
+    // Weather layer (public/weather-layer.js)
+    weather_weather: 'Weather',
+    weather_rain: 'Rain',
+    weather_snow: 'Snow',
+    weather_fog: 'Fog',
+    weather_wind: 'Wind',
+    weather_title: 'Live weather',
+    weather_demo: 'Demo data',
+    weather_none: 'none',
+    weather_updated: 'Updated',
+    weather_next: 'next refresh',
+    weather_min: 'min',
+    weather_zoomIn: 'Zoom in to load detail.',
+    weather_error: 'Weather service unavailable.',
+    weather_limit: 'Weather service is busy, retrying shortly.',
+    weather_light: 'Light',
+    weather_moderate: 'Moderate',
+    weather_heavy: 'Heavy',
+    weather_windNote: 'Arrows point where the wind is heading.',
+    weather_center: 'Map center',
+    weather_legend: 'Legend',
+    weather_windSpeed: 'Wind speed'
 };

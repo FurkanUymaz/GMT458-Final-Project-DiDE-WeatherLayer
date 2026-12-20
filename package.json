@@ -8,7 +8,7 @@
     "start": "node index.js",
     "dev": "nodemon index.js",
     "generate-2fa": "node generate-2fa-secret.js",
-    "test": "echo \"No tests specified\" && exit 0",
+    "test": "node --test \"test/*.test.js\"",
     "pw:install": "playwright install",
     "mobile:ios": "node scripts/mobile-run.js --platform=ios --url=http://localhost:3000",
     "mobile:android": "node scripts/mobile-run.js --platform=android --url=http://localhost:3000",

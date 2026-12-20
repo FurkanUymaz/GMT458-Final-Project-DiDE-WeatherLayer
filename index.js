@@ -1017,7 +1017,7 @@ app.use('/i18n', express.static(path.join(__dirname, 'i18n')));
 
 app.use(gzipStatic(PUBLIC_DIR));
 app.use(express.static(PUBLIC_DIR));
-
+app.use('/api/public/weather', require('./routes/weather'));
 
 //  (SQL injection koruması için)
 function assertSafeIdent(name, kind='ident') {

@@ -738,5 +738,28 @@ window.i18nLangs.tr = {
     pfColTypeCount: 'Türdeki olay',
     pfColEventCount: 'Toplam olay',
     pfColActiveCount: 'Aktif',
-    pfColClosedCount: 'Kapatılan'
+    pfColClosedCount: 'Kapatılan',
+
+    // Hava durumu katmanı (public/weather-layer.js)
+    weather_weather: 'Hava durumu',
+    weather_rain: 'Yağmur',
+    weather_snow: 'Kar',
+    weather_fog: 'Sis',
+    weather_wind: 'Rüzgâr',
+    weather_title: 'Canlı hava durumu',
+    weather_demo: 'Demo verisi',
+    weather_none: 'yok',
+    weather_updated: 'Güncelleme',
+    weather_next: 'sonraki yenileme',
+    weather_min: 'dk',
+    weather_zoomIn: 'Ayrıntı için yakınlaştırın.',
+    weather_error: 'Hava servisi kullanılamıyor.',
+    weather_limit: 'Hava servisi yoğun, kısa süre sonra yeniden denenecek.',
+    weather_light: 'Hafif',
+    weather_moderate: 'Orta',
+    weather_heavy: 'Şiddetli',
+    weather_windNote: 'Oklar rüzgârın gittiği yönü gösterir.',
+    weather_center: 'Harita merkezi',
+    weather_legend: 'Gösterge',
+    weather_windSpeed: 'Rüzgâr hızı'
 };
