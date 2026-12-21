@@ -1,0 +1,73 @@
+# DiDE + weather layer: application and PostGIS database.
+# Start:   docker compose -f docker-compose.app.yml up --build
+# Open:    http://localhost:3000
+# Reset DB: docker compose -f docker-compose.app.yml down -v
+#
+# The existing docker-compose.yml (OSRM routing services) is not touched by this file.
+# All values below are development defaults; override them with environment variables
+# (or a .env file next to this file) for anything that is not a local test.
+
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    container_name: dide-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-dide_dev_password}
+      POSTGRES_DB: dide_db
+    volumes:
+      - dide-pgdata:/var/lib/postgresql/data
+      # The SQL files run once, in file-name order, when the data volume is first created.
+      - ./docs/initial_setup/1_database_tables.sql:/docker-entrypoint-initdb.d/1_database_tables.sql:ro
+      - ./docs/initial_setup/2_example_experts.sql:/docker-entrypoint-initdb.d/2_example_experts.sql:ro
+    healthcheck:
+      # -h 127.0.0.1: during first-time setup PostgreSQL runs a temporary server that only listens on a
+      # Unix socket. Checking over TCP makes "healthy" mean the real server is up, so the app does not
+      # start too early and crash-loop until the database is ready.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d dide_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build: .
+    image: dide-weather:latest
+    container_name: dide-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    environment:
+      PORT: "3000"
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+      PGHOST: db
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: ${DB_PASSWORD:-dide_dev_password}
+      PGDATABASE: dide_db
+      PGPOOL_MAX: "20"
+      JWT_SECRET: ${JWT_SECRET:-dev-only-change-this-secret}
+      EMAIL_ENCRYPTION_KEY: ${EMAIL_ENCRYPTION_KEY:-cbd22be5476baa21cd11402858bfdde4699d022d90ad83b9246f5f9936fd341e}
+      VERIFY_EMAIL_TEXT: terms_conditions.html
+      SITE_TITLE: DiDe
+      SITE_LOGO_URL: /DiDe-Logo.png
+      MAP_INITIAL_LAT: "39.866"
+      MAP_INITIAL_LNG: "32.735"
+      MAP_INITIAL_ZOOM: "14"
+      DEFAULT_LANG: ${DEFAULT_LANG:-TR}
+      CASE_STUDY: Hacettepe
+      restrictGNSS: "False"
+      OPEN_DATA: "False"
+      LICENSE_CITIZEN: citizen_license.txt
+      LICENSE_EXPERT: expert_license.txt
+      LICENSE_SUPERVISOR: expert_license.txt
+      EVENT_TYPE_VALIDITY_UNITS: seconds
+    volumes:
+      - dide-uploads:/app/public/uploads
+
+volumes:
+  dide-pgdata:
+  dide-uploads:

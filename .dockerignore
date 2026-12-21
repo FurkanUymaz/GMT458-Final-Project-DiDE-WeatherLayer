@@ -1,0 +1,14 @@
+node_modules
+npm-debug.log
+.git
+.github
+.gitignore
+.env
+.env.*
+osrm-data
+performance
+images
+Artillery-Analysis
+Dockerfile
+.dockerignore
+docker-compose*.yml
