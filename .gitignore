@@ -6,3 +6,6 @@ npm-debug.log
 osrm-data/
 case_study/*/existing_data/.routing_boundary.geojson
 .dide_cache/
+performance/results/*-report/
+performance/results/*.log
+jmeter.log

@@ -1,0 +1,7 @@
+timeStamp,elapsed,label,responseCode,responseMessage,threadName,dataType,success,failureMessage,bytes,sentBytes,grpThreads,allThreads,URL,Latency,IdleTime,Connect
+1797837766614,26,GET weather grid (Ankara),200,OK,Users 1-1,text,true,,6477,182,1,1,http://localhost:3000/api/public/weather/grid?south=39.8&west=32.6&north=40.0&east=32.9,23,0,17
+1797837767652,1,GET weather grid (Ankara),200,OK,Users 1-1,text,true,,6477,182,1,1,http://localhost:3000/api/public/weather/grid?south=39.8&west=32.6&north=40.0&east=32.9,1,0,0
+1797837768659,2,GET weather grid (Ankara),200,OK,Users 1-1,text,true,,6477,182,2,2,http://localhost:3000/api/public/weather/grid?south=39.8&west=32.6&north=40.0&east=32.9,2,0,0
+1797837769046,2,GET weather grid (Ankara),200,OK,Users 1-2,text,true,,6477,182,1,1,http://localhost:3000/api/public/weather/grid?south=39.8&west=32.6&north=40.0&east=32.9,2,0,0
+1797837770051,2,GET weather grid (Ankara),200,OK,Users 1-2,text,true,,6477,182,1,1,http://localhost:3000/api/public/weather/grid?south=39.8&west=32.6&north=40.0&east=32.9,2,0,0
+1797837771059,2,GET weather grid (Ankara),200,OK,Users 1-2,text,true,,6477,182,1,1,http://localhost:3000/api/public/weather/grid?south=39.8&west=32.6&north=40.0&east=32.9,2,0,0

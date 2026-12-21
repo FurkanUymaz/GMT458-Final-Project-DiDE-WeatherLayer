@@ -1,0 +1,35 @@
+timeStamp,elapsed,label,responseCode,responseMessage,threadName,dataType,success,failureMessage,bytes,sentBytes,grpThreads,allThreads,URL,Latency,IdleTime,Connect
+1797837536161,584,GET weather grid (Ankara),200,OK,Users 1-1,text,true,,6479,182,1,1,http://localhost:3000/api/public/weather/grid?south=39.8&west=32.6&north=40.0&east=32.9,581,0,16
+1797837537748,71,GET weather grid (Ankara),200,OK,Users 1-1,text,true,,6479,182,2,2,http://localhost:3000/api/public/weather/grid?south=39.8&west=32.6&north=40.0&east=32.9,71,0,0
+1797837538587,75,GET weather grid (Ankara),200,OK,Users 1-2,text,true,,6479,182,2,2,http://localhost:3000/api/public/weather/grid?south=39.8&west=32.6&north=40.0&east=32.9,75,0,1
+1797837538820,69,GET weather grid (Ankara),200,OK,Users 1-1,text,true,,6479,182,2,2,http://localhost:3000/api/public/weather/grid?south=39.8&west=32.6&north=40.0&east=32.9,69,0,0
+1797837539670,82,GET weather grid (Ankara),200,OK,Users 1-2,text,true,,6479,182,2,2,http://localhost:3000/api/public/weather/grid?south=39.8&west=32.6&north=40.0&east=32.9,82,0,0
+1797837539895,76,GET weather grid (Ankara),200,OK,Users 1-1,text,true,,6479,182,2,2,http://localhost:3000/api/public/weather/grid?south=39.8&west=32.6&north=40.0&east=32.9,76,0,0
+1797837540753,2,GET weather grid (Ankara),503,Service Unavailable,Users 1-2,text,false,"Test failed: code expected to equal /
+
+****** received  : [[[503]]]
+
+****** comparison: [[[200]]]
+
+/",346,182,2,2,http://localhost:3000/api/public/weather/grid?south=39.8&west=32.6&north=40.0&east=32.9,2,0,0
+1797837540987,1,GET weather grid (Ankara),503,Service Unavailable,Users 1-1,text,false,"Test failed: code expected to equal /
+
+****** received  : [[[503]]]
+
+****** comparison: [[[200]]]
+
+/",346,182,2,2,http://localhost:3000/api/public/weather/grid?south=39.8&west=32.6&north=40.0&east=32.9,1,0,0
+1797837541762,2,GET weather grid (Ankara),503,Service Unavailable,Users 1-2,text,false,"Test failed: code expected to equal /
+
+****** received  : [[[503]]]
+
+****** comparison: [[[200]]]
+
+/",346,182,1,1,http://localhost:3000/api/public/weather/grid?south=39.8&west=32.6&north=40.0&east=32.9,1,0,0
+1797837542765,2,GET weather grid (Ankara),503,Service Unavailable,Users 1-2,text,false,"Test failed: code expected to equal /
+
+****** received  : [[[503]]]
+
+****** comparison: [[[200]]]
+
+/",346,182,1,1,http://localhost:3000/api/public/weather/grid?south=39.8&west=32.6&north=40.0&east=32.9,2,0,0
