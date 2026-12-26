@@ -17,7 +17,7 @@
   const DISTRICT_SPAN = 7;                   // derece: ilceler sadece bundan yakinda gorunur
 
   function windToUV(speed, fromDeg) {
-    if (speed == null || fromDeg == null) return { u: 0, v: 0 };
+    if (!Number.isFinite(speed) || speed <= 0 || !Number.isFinite(fromDeg) || fromDeg < 0 || fromDeg > 360) return { u: 0, v: 0 };
     const r = (fromDeg * Math.PI) / 180;          // windDir: ruzgarin GELDIGI yon
     return { u: -speed * Math.sin(r), v: -speed * Math.cos(r) };  // u: dogu, v: kuzey
   }
@@ -86,14 +86,14 @@
   function legendRanges(type) {
     if (type === 'rain' || type === 'snow') {
       const k = SCALE[type], u = type === 'rain' ? 'mm' : 'cm', a = T1 * k, b = T2 * k;
-      return [`< ${fmt(a)} ${u}`, `${fmt(a)}–${fmt(b)} ${u}`, `> ${fmt(b)} ${u}`];
+      return [`0 < x < ${fmt(a)} ${u}`, `${fmt(a)}–${fmt(b)} ${u}`, `> ${fmt(b)} ${u}`];
     }
-    const a = Math.round(1000 * (1 - T1)), b = Math.round(1000 * (1 - T2));
-    return [`${a}–1000 m`, `${b}–${a} m`, `< ${b} m`];
+    return ['750–999 m', '350–749 m', '< 350 m'];
   }
 
   const ARROWS = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
   function flowArrow(u, v) {       // ruzgarin GITTIGI yon oku
+    if (!Number.isFinite(u) || !Number.isFinite(v) || Math.hypot(u,v) < 0.299999) return "";
     const bearing = ((Math.atan2(u, v) * 180) / Math.PI + 360) % 360;
     return ARROWS[Math.round(bearing / 45) % 8];
   }
@@ -174,9 +174,19 @@
     return points;
   }
 
-  const RAIN_CODES = new Set([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82]);
-  const SNOW_CODES = new Set([71, 73, 75, 77, 85, 86]);
-  const FOG_CODES = new Set([45, 48]);
+  // Gösterge sınırları dahildir. Ölçümü sınıflandırmadan önce yuvarlama.
+  function amountLevel(value,type) {
+    if (!Number.isFinite(value) || value<=0) return 0;
+    const k=SCALE[type];
+    if (value < T1*k) return clamp(value/k,0.04,0.249);
+    if (value <= T2*k) return clamp(value/k,T1,0.649);
+    return clamp(value/k,T2,1);
+  }
+  // Proje göstergesi: görüş mesafesi metre cinsinden. Eksik veri ayrı gösterilir.
+  function fogLevel(m) {
+    if (!Number.isFinite(m) || m < 0 || m >= 1000) return 0;
+    return m < 350 ? 0.85 : m < 750 ? 0.45 : 0.15;
+  }
   
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const round = (v, d) => Math.round(v * 10 ** d) / 10 ** d;
@@ -186,23 +196,17 @@
     const code = num(cur && cur.weather_code);
     const rainMm = num(cur && cur.rain) ?? 0;
     const snowCm = num(cur && cur.snowfall) ?? 0;
-    const vis = num(cur && cur.visibility);
+    const rawVis = num(cur && cur.visibility);
+    const vis = rawVis !== null && rawVis >= 0 ? Math.floor(rawVis) : null;
     const ws = num(cur && cur.wind_speed_10m) ?? 0;
     const wd = num(cur && cur.wind_direction_10m);
   
-    let rain = clamp(rainMm / 4, 0, 1);
-    if (code !== null && RAIN_CODES.has(code)) rain = Math.max(rain, 0.3);
-  
-    let snow = clamp(snowCm / 2, 0, 1);
-    if (code !== null && SNOW_CODES.has(code)) snow = Math.max(snow, 0.3);
-  
-    let fog = 0;
-    if (vis !== null && vis < 1000) fog = clamp(1 - vis / 1000, 0.3, 1);
-    if (code !== null && FOG_CODES.has(code)) fog = Math.max(fog, 0.6);
-  
+    const rain = amountLevel(rainMm,'rain');
+    const snow = amountLevel(snowCm,'snow');
+    const fog = fogLevel(vis);
     return {
-      rain: round(rain, 2), snow: round(snow, 2), fog: round(fog, 2),
-      wind: round(clamp(ws / 20, 0, 1), 2), windSpeed: round(ws, 2), windDir: wd,
+      rain, snow, rainMm, snowCm, fog,
+      wind: round(clamp(ws / 20, 0, 1), 2), windSpeed: ws, windDir: wd,
       temp: num(cur && cur.temperature_2m), cloud: num(cur && cur.cloud_cover), code,
       visibility: vis,
     };
@@ -213,15 +217,18 @@
     const f = (a, b, k) => Math.sin(p.lat * a + b) * Math.cos(p.lng * a - b) + k * Math.sin(p.lat * 61 + b) * Math.cos(p.lng * 57);
     let rain = clamp((f(4, 0, 0.35) - 0.2) * 1.8, 0, 1);
     let snow = clamp((f(3.1, 2, 0.35) - 0.3) * 2.0, 0, 1);
-    const fog = clamp((f(5.3, 4, 0.35) - 0.35) * 2.2, 0, 1);
+    const demoFog = clamp((f(5.3, 4, 0.35) - 0.35) * 2.2, 0, 1);
+    const meters = demoFog > 0 ? Math.round(1000 * (1 - demoFog)) : 20000;
+    const fog = fogLevel(meters);
     if (rain > 0 && snow > 0) { if (rain >= snow) snow = 0; else rain = 0; }   // ayni yerde ikisi birden olmasin
     const ws = 2 + 14 * (0.5 + 0.5 * Math.sin(p.lat * 2.3) * Math.cos(p.lng * 2.1));
     return {
-      rain: round(rain, 2), snow: round(snow, 2), fog: round(fog, 2),
+      rainMm:round(rain*4,2), snowCm:round(snow*2,2), fog,
+      rain:amountLevel(round(rain*4,2),'rain'),snow:amountLevel(round(snow*2,2),'snow'),
       wind: round(clamp(ws / 20, 0, 1), 2), windSpeed: round(ws, 2),
       windDir: Math.round(((p.lat * 40 + p.lng * 25) % 360 + 360) % 360),
       temp: snow > 0 ? -2 : 8, cloud: 100, code: null,
-      visibility: fog > 0 ? Math.round(1000 * (1 - fog)) : 20000,
+      visibility: meters,
     };
   }
   
@@ -236,7 +243,7 @@
     if (!data || !Number.isFinite(data.at) || data.at > Date.now() ||
         Date.now()-data.at >= MAX_AGE || !Array.isArray(data.rows) ||
         data.rows.length !== locations.length ||
-        !data.rows.every(c => c && ['temperature_2m','wind_speed_10m','rain','snowfall','weather_code'].every(k=>Number.isFinite(c[k])))) return null;
+        !data.rows.every(c => c && Number.isFinite(c.temperature_2m) && ['wind_speed_10m','rain','snowfall'].every(k=>Number.isFinite(c[k]) && c[k]>=0))) return null;
     return {points:prep(locations.map((p,i)=>({...p,...classify(data.rows[i])}))),
       modelAt:Number.isFinite(data.rows[0].time) ? data.rows[0].time*1000 : Date.parse(data.rows[0].time+'Z'),
       fetchedAt:new Date(data.at).toISOString(),at:data.at,demo:false};
@@ -342,17 +349,21 @@
       }
     }
   }
+  function closestSample(points,lat,lng) {
+      let best=null, limit=Infinity;
+      for (const p of points) {
+        const d=((p.lat-lat)*111)**2+((p.lng-lng)*85)**2;
+        if (d<=limit) { limit=d; best=p; }
+      }
+      return best;
+  }
   function areaSampler(map, points) {
     return (x,y,out)=>{
       const ll=map.containerPointToLatLng([x,y]);
       if(!insideAnkara(ll.lat,ll.lng)){
         for(let k=0;k<6;k++) out[k]=0; out[6]=99999; return out;
       }
-      let best=null, limit=Infinity;
-      for (const p of points) {
-        const d=((p.lat-ll.lat)*111)**2+((p.lng-ll.lng)*85)**2;
-        if (d<=limit) { limit=d; best=p; }
-      }
+      const best=closestSample(points,ll.lat,ll.lng);
       for(let k=0;k<KEYS.length;k++) out[k]=best ? best[KEYS[k]] : (k===6?99999:0);
       return out;
     };
@@ -420,6 +431,7 @@
   }
 
   function drawArrow(ctx, x, y, u, v, sp) {
+    if (!flowArrow(u,v)) return;
     const len = 8 + 24 * Math.min(1, sp / WIND_MAX);
     const ang = Math.atan2(-v, u);
     const x2 = x + Math.cos(ang) * len, y2 = y + Math.sin(ang) * len;
@@ -488,7 +500,7 @@
       let text;
       if (active && span<1) {
         const parts = it.ev.map((e) => {
-          if (e.t === 'fog' && typeof it.p.visibility === 'number' && it.p.visibility < 10000) return `${ICON.fog} ${Math.round(it.p.visibility / 10) * 10} m`;
+          if (e.t === 'fog' && typeof it.p.visibility === 'number' && it.p.visibility < 10000) return `${ICON.fog} ${it.p.visibility} m`;
           return `${ICON[e.t]} ${bandName(e.b)}`;
         });
         if (it.strongWind) parts.push(`${flowArrow(it.p._u, it.p._v)} ${it.p.windSpeed.toFixed(1)} m/s`);
@@ -724,7 +736,7 @@
       for (const p of this._wind) {
         const k = cellIndex(f, p.x, p.y);
         const u = f.U[k], v = f.V[k], sp = Math.hypot(u, v);
-        if (sp < 0.05 || p.age > p.max || p.x < 0 || p.y < 0 || p.x > w || p.y > h) {
+        if (sp < 0.299999 || p.age > p.max || p.x < 0 || p.y < 0 || p.x > w || p.y > h) {
           p.x = Math.random() * w; p.y = Math.random() * h; p.age = 0; p.px = p.x; p.py = p.y; p.th = Math.random(); continue;
         }
         const mag = 30 + sp * 14;
@@ -743,11 +755,12 @@
       const m = this._map; if (!m) return null;
       const c = m.getCenter();
       const pl = WX.places && WX.places.demo === WX.demo ? WX.places.points : null;
-      const np = pl ? nearestPlace(pl, c.lat, c.lng) : null;
+      const closest = pl && closestSample(pl,c.lat,c.lng);
+      const np = closest ? {place:closest, km:haversineKm(c.lat,c.lng,closest.lat,closest.lng)} : null;
       if (!np || !insideAnkara(c.lat,c.lng)) return null;
       const p = np.place;
       return {name:p.name,km:np.km,temp:p.temp,
-        v:{rain:p.rain,snow:p.snow,fog:p.fog,u:p._u,v:p._v,ws:p.windSpeed,vis:p._vis}};
+        v:{rainMm:p.rainMm,snowCm:p.snowCm,rain:p.rain,snow:p.snow,fog:p.fog,u:p._u,v:p._v,ws:p.windSpeed,vis:p.visibility}};
     },
   });
 
@@ -789,6 +802,8 @@
     ['rain', 'snow', 'fog'].forEach((t) => {
       const r = legendRanges(t);
       h += `<div class="blk"><b>${ICON[t]} ${esc(tx(t))}</b><div class="dide-wx-chips">` + [0, 1, 2].map((i) => `<span><i class="dide-wx-sw" style="background:rgb(${BAND_COL[t][i].join(',')})"></i>${esc(names[i])} <small>${esc(r[i])}</small></span>`).join('') + '</div></div>';
+      if(t!=='fog') h += `<div class="sub">${esc(tx('none'))} = 0 ${t==='rain'?'mm':'cm'}</div>`;
+      if(t==='fog') h += `<div class="sub">${esc(tx('none'))} ≥ 1000 m</div>`;
     });
     h += `<div class="blk"><b>${ICON.wind} ${esc(tx('windSpeed'))}</b><div class="dide-wx-bar" style="background:linear-gradient(to right,${stops})"></div>`
       + '<div class="dide-wx-ticks"><span>0</span><span>5</span><span>10</span><span>15</span><span>20+ m/s</span></div>'
@@ -801,8 +816,9 @@
     const v = pr.v;
     const row = (t, val) => `<div><span>${ICON[t]} ${esc(tx(t))}</span><span>${esc(val)}</span></div>`;
     const bandTxt = (x) => (band(x) > 0 ? bandName(band(x)) : tx('none'));
-    const fogTxt = band(v.fog) > 0 && v.vis < 10000 ? `${bandName(band(v.fog))} · ${Math.round(v.vis / 10) * 10} m` : bandTxt(v.fog);
-    return (Number.isFinite(pr.temp) ? '<div><span>🌡️</span><b>'+pr.temp.toFixed(1)+' °C</b></div>' : '') + row('rain', bandTxt(v.rain)) + row('snow', bandTxt(v.snow)) + row('fog', fogTxt)
+    const fogTxt = Number.isFinite(v.vis) ? `${bandTxt(v.fog)} · ${v.vis} m`
+      : langText('Veri yok','No data','Dato assente');
+    return (Number.isFinite(pr.temp) ? '<div><span>🌡️</span><b>'+pr.temp.toFixed(1)+' °C</b></div>' : '') + row('rain', bandTxt(v.rain)+' · '+v.rainMm+' mm') + row('snow', bandTxt(v.snow)+' · '+v.snowCm+' cm') + row('fog', fogTxt)
       + `<div><span>${ICON.wind} ${esc(tx('wind'))}</span><span class="big">${flowArrow(v.u, v.v)} ${v.ws.toFixed(1)} m/s</span></div>`;
   }
 
