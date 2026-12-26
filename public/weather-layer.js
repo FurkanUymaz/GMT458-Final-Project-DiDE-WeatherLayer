@@ -140,7 +140,7 @@
   const TYPES = ['rain', 'snow', 'fog', 'wind'];
 
   /* ================= Paylasilan durum + veri ================= */
-  const REFRESH_MS = 30 * 60000;
+  const REFRESH_MS = 5 * 60000;
   const MAX_AGE = 2 * 3600000;
   const CACHE = 'dide.ankara.v3';
   const locations = ('Ankara,39.93,32.86;Beytepe,39.866,32.735;Çankaya,39.90,32.86;Etimesgut,39.95,32.68;Yenimahalle,39.97,32.81;Keçiören,39.99,32.86;Mamak,39.93,32.92;Sincan,39.97,32.58;Altındağ,39.95,32.88;Gölbaşı,39.79,32.80;Pursaklar,40.04,32.90;Polatlı,39.58,32.15;Kahramankazan,40.21,32.68;Akyurt,40.130,33.087;Ayaş,40.015,32.332;Bala,39.554,33.123;Beypazarı,40.168,31.921;Çamlıdere,40.490,32.474;Çubuk,40.238,33.033;Elmadağ,39.921,33.230;Evren,39.025,33.807;Güdül,40.211,32.245;Haymana,39.433,32.497;Kalecik,40.097,33.409;Kızılcahamam,40.470,32.650;Nallıhan,40.186,31.351;Şereflikoçhisar,38.939,33.538').split(';').map((item,i) => {
@@ -238,6 +238,7 @@
         data.rows.length !== locations.length ||
         !data.rows.every(c => c && ['temperature_2m','wind_speed_10m','rain','snowfall','weather_code'].every(k=>Number.isFinite(c[k])))) return null;
     return {points:prep(locations.map((p,i)=>({...p,...classify(data.rows[i])}))),
+      modelAt:Number.isFinite(data.rows[0].time) ? data.rows[0].time*1000 : Date.parse(data.rows[0].time+'Z'),
       fetchedAt:new Date(data.at).toISOString(),at:data.at,demo:false};
   }
   async function request() {
@@ -245,13 +246,13 @@
       latitude: locations.map(p=>p.lat).join(','),
       longitude: locations.map(p=>p.lng).join(','),
       current:'temperature_2m,rain,snowfall,cloud_cover,visibility,weather_code,wind_speed_10m,wind_direction_10m',
-      wind_speed_unit:'ms'
+      wind_speed_unit:'ms',timeformat:'unixtime'
     });
     const ctrl = new AbortController();
     const timer = setTimeout(()=>ctrl.abort(),10000);
     try {
       const r = await fetch('https://api.open-meteo.com/v1/forecast?'+q,
-        {signal:ctrl.signal,credentials:'omit',referrerPolicy:'no-referrer'});
+        {signal:ctrl.signal,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
       if (!r.ok) {
         const h = r.headers.get('Retry-After');
         const until = Number.isFinite(Number(h)) ? Date.now()+1000*Number(h) : Date.parse(h);
@@ -273,7 +274,9 @@
       clearTimeout(timer);
     }
   }
+  let wakeTimer;
   function refresh(map,force) {
+    clearTimeout(wakeTimer);
     if (!WX.layer?._map) return;
     if (WX.demo) {
       if (!WX.places?.demo) {
@@ -291,9 +294,14 @@
     retryAt=Math.max(retryAt,Number(read(CACHE+'.retry'))||0);
     const changed=WX.places!==saved;
     WX.places=saved;
-    WX.error=!fresh && (saved || now<retryAt);
+    WX.error=!fresh && now<retryAt;
     if (changed || force) WX.layer._rebuild();
-    if (fresh || loading || now<retryAt) return;
+    if (loading || document.hidden) return;
+    if (fresh || now<retryAt) {
+      const due = Math.max(retryAt, fresh ? saved.at+REFRESH_MS : 0);
+      wakeTimer=setTimeout(()=>refresh(map,false),Math.max(1,Math.min(2147483647,due-Date.now())));
+      return;
+    }
     loading=true;
     request().finally(()=>{
       loading=false;
@@ -592,6 +600,7 @@
     },
 
     onRemove: function (map) {
+      clearTimeout(wakeTimer);
       cancelAnimationFrame(this._raf);
       map.off('moveend zoomend resize', this._onMoved, this);
       map.off('zoomstart', this._hide, this);
@@ -827,8 +836,11 @@
       if (!WX.demo) {
         if (WX.places) {
           const stamp = new Date(WX.places.fetchedAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
-          const label = WX.error ? langText('Son kayıt','Last saved','Ultimo dato') : tx('updated');
+          const label = WX.error ? langText('Son kayıt','Last saved','Ultimo dato') : langText('Son sorgu','Last check','Ultima verifica');
           html += '<div class="sub">'+esc(label)+' '+esc(stamp)+' · <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a></div>';
+          const clock=ms=>new Date(ms).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+          if (Number.isFinite(WX.places.modelAt)) html+='<div class="sub">'+langText('Veri saati','Data time','Ora dati')+' '+esc(clock(WX.places.modelAt))+'</div>';
+          if (!WX.error) html+='<div class="sub">'+langText('Sonraki sorgu','Next check','Prossima verifica')+' '+esc(clock(WX.places.at+REFRESH_MS))+'</div>';
         }
         if (WX.error) {
           html += '<div class="sub">'+(WX.places
@@ -865,6 +877,7 @@
       try { renderLayerList(map); } catch (err) { /* liste henuz hazir degil */ }
       if (WX.layer) updateControl();
     });
+    document.addEventListener('visibilitychange',()=>{ if (!document.hidden) refresh(map,true); });
     setInterval(() => ensureEntry(map), 1500);
     setInterval(() => { refresh(map, false); if (WX.layer) updateControl(); }, 30000);   // veri yenileme + geri sayim
     let tm = null;
