@@ -1,12 +1,4 @@
-/*
- * DiDE - Canli hava durumu katmani: TEK katman (yagmur + kar + sis + ruzgar).
- *  - Uzak gorunum (> PLACE_SPAN derece): yer tabanli. 81 il + Ankara ilceleri, her yerin KENDI degeri;
- *    olay sadece o yerin cevresinde (disk) cizilir, "Ankara'ya yagiyor, Aydin'a yagmiyor" net okunur.
- *  - Yakin gorunum: ince grid (isi alani + animasyon) + yer etiketleri.
- *  - Sag altta: harita merkezindeki anlik degerler (ruzgar m/s dahil), sabit aralikla guncellenir.
- * Veri: /api/public/weather/places ve /api/public/weather/grid (sunucu proxy'si, onbellekli).
- * app.js'e dokunmaz; harita hazir olunca katman cekmecesine (__geomLayers) tek satir ekler.
- */
+// DiDE Ankara • Open-Meteo • Tarayıcı sürümü 1.0
 (function (root) {
   'use strict';
 
@@ -148,24 +140,26 @@
   const TYPES = ['rain', 'snow', 'fog', 'wind'];
 
   /* ================= Paylasilan durum + veri ================= */
-  const REFRESH_MS = 5 * 60 * 1000;            // sunucu onbellegi (TTL) ile ayni
+  const REFRESH_MS = 30 * 60000;
+  const MAX_AGE = 2 * 3600000;
+  const CACHE = 'dide.ankara.v1';
+  const locations = ('Ankara,39.93,32.86;Beytepe,39.866,32.735;Çankaya,39.90,32.86;Etimesgut,39.95,32.68;Yenimahalle,39.97,32.81;Keçiören,39.99,32.86;Mamak,39.93,32.92;Sincan,39.97,32.58;Altındağ,39.95,32.88;Gölbaşı,39.79,32.80;Pursaklar,40.04,32.90;Polatlı,39.58,32.15;Kahramankazan,40.21,32.68').split(';').map((item,i) => {
+    const [name,lat,lng] = item.split(',');
+    return {name,lat:+lat,lng:+lng,kind:i?'district':'province'};
+  });
+  const langText = (tr,en,it) => {
+    const lang = String(root.getLanguage?.() || 'en').slice(0,2).toLowerCase();
+    return lang === 'tr' ? tr : lang === 'it' ? it : en;
+  };
   const WX = {
-    map: null, layer: null, demo: false, grid: null, places: null, pending: {},
+    map: null, layer: null, demo: false, places: null,
     show: { rain: true, snow: true, fog: true, wind: true },
-    tooWideSpan: null, error: null, backoffUntil: 0, collapsed: false, legendOpen: false, ctl: null, cross: null,
+    error: null, collapsed: false, legendOpen: false, ctl: null, cross: null,
   };
   const KEYS = ['rain', 'snow', 'fog', '_u', '_v', 'windSpeed', '_vis'];     // ornekleyicinin doldurdugu sirayla
 
   function viewSpan(map) { const b = map.getBounds(); return Math.max(b.getNorth() - b.getSouth(), b.getEast() - b.getWest()); }
   const modeOf = (map) => (viewSpan(map) > PLACE_SPAN ? 'places' : 'grid');
-  function fetchBounds(map) {
-    const b = map.getBounds().pad(0.3);
-    return { south: Math.max(-85, b.getSouth()), west: Math.max(-180, b.getWest()), north: Math.min(85, b.getNorth()), east: Math.min(180, b.getEast()) };
-  }
-  function contains(o, map) {
-    const b = map.getBounds();
-    return b.getSouth() >= o.south && b.getNorth() <= o.north && b.getWest() >= o.west && b.getEast() <= o.east;
-  }
   function prep(points) {        // ornekleme icin sayisal alanlari onceden hesapla
     for (const p of points) {
       const uv = windToUV(p.windSpeed, p.windDir);
@@ -176,64 +170,147 @@
     return points;
   }
 
-  async function load(map, kind) {
-    let url = '/api/public/weather/' + kind;
-    let bb = null;
-    if (kind === 'grid') {
-      bb = fetchBounds(map);
-      url += `?south=${bb.south.toFixed(4)}&west=${bb.west.toFixed(4)}&north=${bb.north.toFixed(4)}&east=${bb.east.toFixed(4)}` + (WX.demo ? '&demo=all' : '');
-    } else if (WX.demo) url += '?demo=all';
+  const RAIN_CODES = new Set([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82]);
+  const SNOW_CODES = new Set([71, 73, 75, 77, 85, 86]);
+  const FOG_CODES = new Set([45, 48]);
+  
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const round = (v, d) => Math.round(v * 10 ** d) / 10 ** d;
+  
+  function classify(cur) {
+    const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+    const code = num(cur && cur.weather_code);
+    const rainMm = num(cur && cur.rain) ?? 0;
+    const snowCm = num(cur && cur.snowfall) ?? 0;
+    const vis = num(cur && cur.visibility);
+    const ws = num(cur && cur.wind_speed_10m) ?? 0;
+    const wd = num(cur && cur.wind_direction_10m);
+  
+    let rain = clamp(rainMm / 4, 0, 1);
+    if (code !== null && RAIN_CODES.has(code)) rain = Math.max(rain, 0.3);
+  
+    let snow = clamp(snowCm / 2, 0, 1);
+    if (code !== null && SNOW_CODES.has(code)) snow = Math.max(snow, 0.3);
+  
+    let fog = 0;
+    if (vis !== null && vis < 1000) fog = clamp(1 - vis / 1000, 0.3, 1);
+    if (code !== null && FOG_CODES.has(code)) fog = Math.max(fog, 0.6);
+  
+    return {
+      rain: round(rain, 2), snow: round(snow, 2), fog: round(fog, 2),
+      wind: round(clamp(ws / 20, 0, 1), 2), windSpeed: round(ws, 2), windDir: wd,
+      temp: num(cur && cur.temperature_2m), cloud: num(cur && cur.cloud_cover), code,
+      visibility: vis,
+    };
+  }
+  
+  /** Gercek hava olayi yokken gelistirme/sunum icin sahte, deterministik alan. */
+  function demoAllFor(p) {
+    const f = (a, b, k) => Math.sin(p.lat * a + b) * Math.cos(p.lng * a - b) + k * Math.sin(p.lat * 61 + b) * Math.cos(p.lng * 57);
+    let rain = clamp((f(4, 0, 0.35) - 0.2) * 1.8, 0, 1);
+    let snow = clamp((f(3.1, 2, 0.35) - 0.3) * 2.0, 0, 1);
+    const fog = clamp((f(5.3, 4, 0.35) - 0.35) * 2.2, 0, 1);
+    if (rain > 0 && snow > 0) { if (rain >= snow) snow = 0; else rain = 0; }   // ayni yerde ikisi birden olmasin
+    const ws = 2 + 14 * (0.5 + 0.5 * Math.sin(p.lat * 2.3) * Math.cos(p.lng * 2.1));
+    return {
+      rain: round(rain, 2), snow: round(snow, 2), fog: round(fog, 2),
+      wind: round(clamp(ws / 20, 0, 1), 2), windSpeed: round(ws, 2),
+      windDir: Math.round(((p.lat * 40 + p.lng * 25) % 360 + 360) % 360),
+      temp: snow > 0 ? -2 : 8, cloud: 100, code: null,
+      visibility: fog > 0 ? Math.round(1000 * (1 - fog)) : 20000,
+    };
+  }
+  
+  let saved = null, loading = false, retryAt = 0, attempts = 0;
+  function read(key) {
+    try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
+  }
+  function write(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Bellek yeterli */ }
+  }
+  function record(data) {
+    if (!data || !Number.isFinite(data.at) || data.at > Date.now() ||
+        Date.now()-data.at >= MAX_AGE || !Array.isArray(data.rows) ||
+        data.rows.length !== locations.length ||
+        !data.rows.every(c => c && ['temperature_2m','wind_speed_10m','rain','snowfall','weather_code'].every(k=>Number.isFinite(c[k])))) return null;
+    return {points:prep(locations.map((p,i)=>({...p,...classify(data.rows[i])}))),
+      fetchedAt:new Date(data.at).toISOString(),at:data.at,demo:false};
+  }
+  async function request() {
+    const q = new URLSearchParams({
+      latitude: locations.map(p=>p.lat).join(','),
+      longitude: locations.map(p=>p.lng).join(','),
+      current:'temperature_2m,rain,snowfall,cloud_cover,visibility,weather_code,wind_speed_10m,wind_direction_10m',
+      wind_speed_unit:'ms'
+    });
+    const ctrl = new AbortController();
+    const timer = setTimeout(()=>ctrl.abort(),10000);
     try {
-      const r = await fetch(url, { cache: 'no-store' });
-      if (r.status === 400) { WX.tooWideSpan = viewSpan(map); return null; }
-      if (r.status === 503 || r.status === 502) { WX.backoffUntil = Date.now() + 30000; WX.error = r.status === 503 ? 'limit' : 'error'; return null; }
-      if (!r.ok) throw new Error('http_' + r.status);
-      const j = await r.json();
-      const points = prep(j.points || []);
-      const rec = { points, fetchedAt: j.fetchedAt || new Date().toISOString(), cache: j.cache || 'DEMO', demo: !!WX.demo, bbox: bb };
-      if (kind === 'grid') {
-        rec.idx = buildGridIndex(points);
-        if (!rec.idx) throw new Error('bad_grid');
-        WX.tooWideSpan = null;
+      const r = await fetch('https://api.open-meteo.com/v1/forecast?'+q,
+        {signal:ctrl.signal,credentials:'omit',referrerPolicy:'no-referrer'});
+      if (!r.ok) {
+        const h = r.headers.get('Retry-After');
+        const until = Number.isFinite(Number(h)) ? Date.now()+1000*Number(h) : Date.parse(h);
+        if (r.status===429) retryAt = Math.max(Date.now()+300000,until||0);
+        throw Error('weather_'+r.status);
       }
-      WX.error = null;
-      WX[kind === 'grid' ? 'grid' : 'places'] = rec;
-      return rec;
-    } catch (e) {
-      WX.backoffUntil = Date.now() + 30000; WX.error = 'error';
-      return null;
+      const json = await r.json();
+      const data = {at:Date.now(),rows:json.map(r=>r.current)};
+      const rec = record(data);
+      if (!rec) throw Error('invalid_weather');
+      saved = rec;
+      write(CACHE,data);
+      retryAt = attempts = 0;
+      write(CACHE+'.retry',0);
+    } catch {
+      retryAt = Math.max(retryAt,Date.now()+Math.min(900000,60000*2**Math.min(attempts++,4)));
+      write(CACHE+'.retry',retryAt);
+    } finally {
+      clearTimeout(timer);
     }
   }
-
-  const stale = (rec, map) => !rec || rec.demo !== WX.demo || Date.now() - new Date(rec.fetchedAt).getTime() > REFRESH_MS + 5000 || (rec.bbox && !contains(rec.bbox, map));
-
-  function refresh(map, force) {
-    if (!WX.layer || !WX.layer._map) return;
-    if (!force && Date.now() < WX.backoffUntil) return;
-    const kinds = ['places'];
-    if (modeOf(map) === 'grid') {
-      if (WX.tooWideSpan !== null && viewSpan(map) >= WX.tooWideSpan * 0.98) { /* hala cok uzak */ } else kinds.push('grid');
+  function refresh(map,force) {
+    if (!WX.layer?._map) return;
+    if (WX.demo) {
+      if (!WX.places?.demo) {
+        WX.error=null;
+        WX.places={demo:true,points:prep(locations.map(p=>({...p,...demoAllFor(p)})))};
+        WX.layer._rebuild();
+      }
+      return;
     }
-    kinds.forEach((kind) => {
-      const rec = kind === 'grid' ? WX.grid : WX.places;
-      if (!force && !stale(rec, map)) return;
-      if (WX.pending[kind]) return;
-      WX.pending[kind] = load(map, kind).then(() => {
-        delete WX.pending[kind];
-        if (WX.layer) WX.layer._rebuild();
-        updateControl();
-      });
+    const now=Date.now();
+    const cached=read(CACHE);
+    if (cached && (!saved || cached.at>saved.at)) saved=record(cached)||saved;
+    if (saved && now-saved.at>=MAX_AGE) saved=null;
+    const fresh=saved && now-saved.at<REFRESH_MS;
+    retryAt=Math.max(retryAt,Number(read(CACHE+'.retry'))||0);
+    const changed=WX.places!==saved;
+    WX.places=saved;
+    WX.error=!fresh && (saved || now<retryAt);
+    if (changed || force) WX.layer._rebuild();
+    if (fresh || loading || now<retryAt) return;
+    loading=true;
+    request().finally(()=>{
+      loading=false;
+      if (!WX.demo && WX.layer?._map) refresh(map,true);
     });
   }
 
-  /* ================= Ornekleyiciler: ekran pikseli -> [rain,snow,fog,u,v,ws,vis] ================= */
-  function gridSampler(map, idx) {
-    const tmp = [];
-    return (x, y, out) => {
-      const ll = map.containerPointToLatLng([x, y]);
-      return sampleGridMulti(idx, ll.lat, ll.lng, KEYS, out);
+  // Yakın görünümde en yakın Ankara noktasını kullan. Harita hareketi ağ isteği üretmez.
+  function areaSampler(map, points) {
+    return (x,y,out)=>{
+      const ll=map.containerPointToLatLng([x,y]);
+      let best=null, limit=900;
+      for (const p of points) {
+        const d=((p.lat-ll.lat)*111)**2+((p.lng-ll.lng)*85)**2;
+        if (d<=limit) { limit=d; best=p; }
+      }
+      for(let k=0;k<KEYS.length;k++) out[k]=best ? best[KEYS[k]] : (k===6?99999:0);
+      return out;
     };
   }
+
   function placeSampler(map, places, R) {
     const pts = places.map((p) => { const q = map.latLngToContainerPoint([p.lat, p.lng]); return { x: q.x, y: q.y, p }; });
     const R2 = R * R;
@@ -504,7 +581,9 @@
     /** Gorunum icin kullanilacak ornekleyici ve modu belirler. */
     _pick: function () {
       const m = this._map, mode = modeOf(m);
-      if (mode === 'grid' && WX.grid && WX.grid.demo === WX.demo) return { mode: 'grid', sampler: gridSampler(m, WX.grid.idx), cell: 8, fcell: 20 };
+      if (mode === 'grid' && WX.places && WX.places.demo === WX.demo) {
+        return {mode:'grid', sampler:areaSampler(m,WX.places.points), cell:8, fcell:20};
+      }
       if (WX.places && WX.places.demo === WX.demo) return { mode: 'places', sampler: placeSampler(m, WX.places.points.filter((p) => p.kind !== 'district' || viewSpan(m) <= DISTRICT_SPAN), PLACE_R), cell: 4, fcell: 10 };
       return null;
     },
@@ -611,16 +690,10 @@
       const c = m.getCenter();
       const pl = WX.places && WX.places.demo === WX.demo ? WX.places.points : null;
       const np = pl ? nearestPlace(pl, c.lat, c.lng) : null;
-      let v = null;
-      if (this._mode === 'grid' && WX.grid) {
-        const out = new Array(KEYS.length).fill(0);
-        sampleGridMulti(WX.grid.idx, c.lat, c.lng, KEYS, out);
-        v = { rain: out[0], snow: out[1], fog: out[2], u: out[3], v: out[4], ws: out[5], vis: out[6] };
-      } else if (np) {
-        const p = np.place;
-        v = { rain: p.rain || 0, snow: p.snow || 0, fog: p.fog || 0, u: p._u, v: p._v, ws: p.windSpeed, vis: p._vis };
-      }
-      return v ? { v, name: np ? np.place.name : null, km: np ? np.km : null } : null;
+      if (!np || np.km > 30) return null;
+      const p = np.place;
+      return {name:p.name,km:np.km,temp:p.temp,
+        v:{rain:p.rain,snow:p.snow,fog:p.fog,u:p._u,v:p._v,ws:p.windSpeed,vis:p._vis}};
     },
   });
 
@@ -670,12 +743,12 @@
   }
 
   function centerRows(pr) {
-    if (!pr) return '<div class="sub">…</div>';
+    if (!pr) return WX.places ? langText('Ankara kapsama alanı dışında','Outside Ankara coverage','Fuori copertura') : WX.error ? '—' : '…';
     const v = pr.v;
     const row = (t, val) => `<div><span>${ICON[t]} ${esc(tx(t))}</span><span>${esc(val)}</span></div>`;
     const bandTxt = (x) => (band(x) > 0 ? bandName(band(x)) : tx('none'));
     const fogTxt = band(v.fog) > 0 && v.vis < 10000 ? `${bandName(band(v.fog))} · ${Math.round(v.vis / 10) * 10} m` : bandTxt(v.fog);
-    return row('rain', bandTxt(v.rain)) + row('snow', bandTxt(v.snow)) + row('fog', fogTxt)
+    return (Number.isFinite(pr.temp) ? '<div><span>🌡️</span><b>'+pr.temp.toFixed(1)+' °C</b></div>' : '') + row('rain', bandTxt(v.rain)) + row('snow', bandTxt(v.snow)) + row('fog', fogTxt)
       + `<div><span>${ICON.wind} ${esc(tx('wind'))}</span><span class="big">${flowArrow(v.u, v.v)} ${v.ws.toFixed(1)} m/s</span></div>`;
   }
 
@@ -696,7 +769,7 @@
     }
     if (!WX.ctl._map) WX.ctl.addTo(map);
     const div = WX.ctl.getContainer();
-    let html = `<b class="hd" id="dide-wx-toggle">${WX.collapsed ? '▸' : '▾'} ${esc(tx('title'))}</b>`;
+    let html = `<b class="hd" id="dide-wx-toggle">${WX.collapsed ? '▸' : '▾'} ${esc(WX.demo ? tx('demo') : WX.error ? tx('weather') : tx('title'))}</b>`;
     if (!WX.collapsed) {
       const pr = WX.layer.probe();
       let where = '';
@@ -705,12 +778,17 @@
       html += '<div class="chips">' + TYPES.map((t) => `<label><input type="checkbox" data-t="${t}" ${WX.show[t] ? 'checked' : ''}>${ICON[t]}</label>`).join('') + '</div>';
       html += `<div class="lg" id="dide-wx-lg">${WX.legendOpen ? '▾' : '▸'} ${esc(tx('legend'))}</div>` + (WX.legendOpen ? legendHtml() : '');
       html += `<label style="display:flex;gap:6px;align-items:center;margin-top:8px;cursor:pointer"><input type="checkbox" id="dide-wx-demo" ${WX.demo ? 'checked' : ''}> ${esc(tx('demo'))}</label>`;
-      if (WX.tooWideSpan !== null) html += `<div class="warn">${esc(tx('zoomIn'))}</div>`;
-      else if (WX.error) html += `<div class="warn">${esc(tx(WX.error === 'limit' ? 'limit' : 'error'))}</div>`;
-      else if (WX.places && !WX.demo) {
-        const t = new Date(WX.places.fetchedAt);
-        const left = Math.max(0, Math.ceil((new Date(WX.places.fetchedAt).getTime() + REFRESH_MS - Date.now()) / 60000));
-        html += `<div class="sub">${esc(tx('updated'))}: ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')} · ${esc(WX.places.cache)} · ${esc(tx('next'))}: ~${left} ${esc(tx('min'))}</div>`;
+      if (!WX.demo) {
+        if (WX.places) {
+          const stamp = new Date(WX.places.fetchedAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+          const label = WX.error ? langText('Son kayıt','Last saved','Ultimo dato') : tx('updated');
+          html += '<div class="sub">'+esc(label)+' '+esc(stamp)+' · <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a></div>';
+        }
+        if (WX.error) {
+          html += '<div class="sub">'+(WX.places
+            ? langText('Canlı veri yenilenemedi.','Refresh unavailable.','Aggiornamento non disponibile.')
+            : langText('Canlı veri alınamadı. Demo verisini seçebilirsin.','Live data unavailable. Try demo data.','Dati non disponibili. Prova la demo.'))+'</div>';
+        }
       }
     }
     div.innerHTML = html;
@@ -718,7 +796,7 @@
     if (q('#dide-wx-toggle')) q('#dide-wx-toggle').onclick = (e) => { e.stopPropagation(); WX.collapsed = !WX.collapsed; updateControl(); };
     if (q('#dide-wx-lg')) q('#dide-wx-lg').onclick = (e) => { e.stopPropagation(); WX.legendOpen = !WX.legendOpen; updateControl(); };
     div.querySelectorAll('input[data-t]').forEach((cb) => { cb.onchange = () => { WX.show[cb.getAttribute('data-t')] = cb.checked; WX.layer && WX.layer._rebuild(); }; });
-    if (q('#dide-wx-demo')) q('#dide-wx-demo').onchange = (e) => { WX.demo = e.target.checked; WX.grid = null; WX.places = null; WX.layer && WX.layer._rebuild(); refresh(map, true); updateControl(); };
+    if (q('#dide-wx-demo')) q('#dide-wx-demo').onchange = (e) => { WX.demo = e.target.checked; WX.places = null; refresh(map, true); updateControl(); };
   }
 
   /* ================= Katman cekmecesine kayit (TEK satir) ================= */
