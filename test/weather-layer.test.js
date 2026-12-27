@@ -51,9 +51,9 @@ test('band: hafif/orta/siddetli esikleri', () => {
 });
 
 test('legendRanges: tur basina uc aralik, birimler dogru', () => {
-  assert.deepEqual(legendRanges('rain'), ['< 1 mm', '1–2.6 mm', '> 2.6 mm']);
-  assert.deepEqual(legendRanges('snow'), ['< 0.5 cm', '0.5–1.3 cm', '> 1.3 cm']);
-  assert.deepEqual(legendRanges('fog'), ['750–1000 m', '350–750 m', '< 350 m']);
+  assert.deepEqual(legendRanges('rain'), ['0 < x < 1 mm', '1–2.6 mm', '> 2.6 mm']);
+  assert.deepEqual(legendRanges('snow'), ['0 < x < 0.5 cm', '0.5–1.3 cm', '> 1.3 cm']);
+  assert.deepEqual(legendRanges('fog'), ['750–999 m', '350–749 m', '< 350 m']);
 });
 
 test('flowArrow: ruzgarin gittigi yon oku', () => {
