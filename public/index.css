@@ -926,7 +926,7 @@ body.sheet-open #map{
   opacity: calc(1 - .1*var(--sheet-progress));
 }
 
-.leaflet-control, .leaflet-top, .leaflet-bottom, .leaflet-pane { z-index: 500 !important; }
+.leaflet-control, .leaflet-top, .leaflet-bottom, { z-index: 500 !important; }
 .leaflet-popup-content{ margin:10px 12px; max-width:320px; max-height:200px; overflow:auto; }
 .map-pin{ filter: drop-shadow(0 1px 1px rgba(0,0,0,.25)); }
 
