@@ -587,7 +587,7 @@
     onAdd: function (map) {
       this._map = map;
       let pane = map.getPane('weatherPane');
-      if (!pane) { pane = map.createPane('weatherPane'); pane.style.zIndex = 450; pane.style.pointerEvents = 'none'; }
+      if (!pane) { pane = map.createPane('weatherPane'); pane.style.zIndex = 350; pane.style.pointerEvents = 'none'; }
       this._heat = L.DomUtil.create('canvas', 'dide-wx-heat', pane);
       this._fx = L.DomUtil.create('canvas', 'dide-wx-fx', pane);
       this._windCv = L.DomUtil.create('canvas', 'dide-wx-wind', pane);
