@@ -1,630 +1,121 @@
-<<<<<<< HEAD
-# DiDe
+# DiDE · Ankara Weather Layer
 
-<div align="center">
+[Ankara map on Render ↗](https://gmt458-final-project-dide-weatherlayer.onrender.com/) · GMT 458 Web GIS · Tuncay Furkan Uymaz · 2220674017
 
-![DiDe Logo](https://img.shields.io/badge/DiDe-Location--Based%20Reporting%20Platform-blue?style=for-the-badge)
+I added a weather layer to DiDE because I wanted to see what the weather was like at the location of a reported event. For example, the sky might be clear in Etimesgut while it’s snowing on Beytepe Campus. If I see a report of ice on the road to campus, I’d also like to know the temperature there and how much snow is falling. I can now see that information alongside the report without switching to another app.
 
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg?style=for-the-badge)](https://www.gnu.org/licenses/gpl-3.0)
-[![Node.js](https://img.shields.io/badge/Node.js-22+-339933?style=for-the-badge&logo=node.js&logoColor=white)](https://nodejs.org/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-13+-316192?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
-[![Bootstrap](https://img.shields.io/badge/Bootstrap-5.x-7952B3?style=for-the-badge&logo=bootstrap&logoColor=white)](https://getbootstrap.com/)
+![](images/ss/ankara\_weather\_layer.png)
 
-**An open-source, location-based event reporting and monitoring platform built on PostgreSQL/PostGIS. Users submit reports via web or mobile, and administrators track and manage them through an interactive map interface.**
+## Weather layer
 
-[Features](#features) •
-[Quick Start (Localhost)](#quick-start--localhost) •
-[Production Deployment (Ubuntu)](#production-deployment--ubuntu-server) •
-[Data Integration](#data-integration--case-study) •
-[WFS Service](#wfs-service-setup) •
-[Environment Variables](#environment-variables)
+I get weather data from Open Meteo for 40 locations across Ankara’s 25 districts. The map estimates conditions between these locations using nearby values. The panel shows the data for the location closest to the center of the map. I used boundary data from HDX/OCHA to keep the layer within Ankara Province.
 
-</div>
+### Data refresh
 
+Open Meteo provides current weather conditions in 15 minute intervals. When the live weather layer is on and the browser tab is visible, the app normally checks for new data every 5 minutes. In the panel, “Last check” shows when the app retrieved the data, and “Data time” shows the time the data represents.
 
----
----
+For example, someone who opens the map at 11:59 might see the 11:45 data. Even if the 12:00 data becomes available a minute later, the app will only pick it up at the next check.
 
-## Table of Contents
+|Time between checks|Next check|If the 12:00 data is available|
+|-|-|-|
+|15 minutes|12:14|The 11:45 data would stay on screen until 12:14.|
+|5 minutes, as used in this project|12:04|The 12:00 data appears at 12:04.|
 
-- [Features](#features)
-- [Tech Stack](#tech-stack)
-- [System Requirements](#system-requirements)
-- [Environment Variables](#environment-variables)
-- [Quick Start (Localhost)](#quick-start--localhost)
-- [Adding Supervisors and Users](#adding-supervisors-and-users)
-- [Production Deployment (Ubuntu Server)](#production-deployment--ubuntu-server)
-- [Data Integration (Case Study)](#data-integration--case-study)
-- [WFS Service Setup](#wfs-service-setup)
-- [Security](#security)
-- [Project Structure](#project-structure)
+In this example, checking every 5 minutes lets the user see the new data 10 minutes earlier. Checks within the same 15 minute interval can return the same values.
 
----
+### Weather legend
 
-## Features
+The Live weather panel lets users view rain, snow, fog and wind separately. The Legend section explains what each color means. Darker shades of blue indicate heavier precipitation, and darker shades of gray indicate lower visibility.
 
-**Map-Based Event Management** — Interactive map using Leaflet.js, report submission by clicking on the map or using live location, marker clustering.
+|Layer|None|Light|Moderate|Heavy|
+|-|-|-|-|-|
+|Rain · blue|0 mm|0 < x < 1 mm|1–2.6 mm|> 2.6 mm|
+|Snow · light blue|0 cm|0 < x < 0.5 cm|0.5–1.3 cm|> 1.3 cm|
+|Fog · gray|≥ 1,000 m|750–999 m|350–749 m|< 350 m|
 
-**Multimedia Support** — Photo/video upload, direct camera capture, video recording, lightbox preview.
+The wind arrows point in the direction the wind is blowing. On the speed scale, turquoise represents 0 m/s and dark purple represents 20 m/s or more. The Demo data option lets users see different levels of precipitation and fog even on a clear day.
 
-**Voice Input** — Voice descriptions using the Web Speech API.
+### How do users report events?
 
-**Role-Based Access Control** — User (submit reports), Supervisor (manage all reports, event types, users, and existing data integration).
+When visibility drops to 300 meters, the weather layer shades that area dark gray. An event marker appears only when a user submits a report. For example, someone who encounters dense fog on the road can mark the location, select Dense Fog as the event type and submit the report. Other users can then see exactly where someone observed the fog.
 
-**Filtering & Export** — Filter by date range, event type, user, email domain; GeoJSON export.
+I set up eight public event types in the admin panel and chose how long each one stays visible on the map.
 
-**Multi-Language Support** — Dynamic language system (default language configurable via `.env`; TR, EN, IT and more can be added).
+|Time on the map|Event types|
+|-|-|
+|30 minutes|Road closure, hail|
+|1 hour|Flooding|
+|2 hours|Icy roads, dense fog, heavy snowfall|
+|3 hours|High temperatures, clear weather|
 
-**Existing Data Integration** — Display existing geographic data from PostgreSQL (buildings, roads, etc.) on the map as Public or Private layers.
+### Studies that informed my design
 
-**Aggregation Layer** — Hexagonal grid-based region selection and region-based event management.
+* Rain and event layers  
+In [Critical rainfall thresholds for urban pluvial flooding inferred from citizen observations](https://doi.org/10.1016/j.scitotenv.2019.06.355), the researchers compared flood reports from Rotterdam with radar rainfall maps. In DiDE, I placed the rain layer below the event markers. That way, users can still see which underpass a flood report refers to when the rain layer is on.
+* Rainfall and flooding  
+In [A rainfall threshold-based approach to early warnings in urban data-scarce regions: A case study of pluvial flooding in Alexandria, Egypt](https://doi.org/10.1111/jfr3.12702), the researchers examined rainfall amounts alongside past flood records. In DiDE, even if the map shows heavy rain on a street, a flood report only appears when someone reports that water has accumulated there.
+* Legend  
+[Map-based ensemble forecasts for maritime operations: An interactive usability assessment with decision scenarios](https://doi.org/10.1175/WCAS-D-23-0076.1) explored how users interpret colors on weather forecast maps. I added a numerical range next to each color in the legend. For example, 600 meters of visibility falls within the range of 350–749 meters, so the map shows it in medium gray.
 
-**Raster Layer Support** — Display GeoTIFF files as background layers on the map.
+## Running and deploying the project
 
-**Security** — JWT tokens, 2FA/TOTP, email verification, bcrypt password hashing, XSS and SQL injection protection.
+I packaged the project with Docker and deployed it on Render with HTTPS enabled. Whenever I push code to GitHub, GitHub Actions runs the tests and builds the Docker image if they pass. Render automatically deploys updates from the connected branch.
 
----
+To start DiDE and PostGIS together, I run the following command from the project’s root folder with Docker Desktop open.
 
-## Tech Stack
-
-| Category | Technology |
-|----------|-----------|
-| Backend | Node.js, Express.js |
-| Database | PostgreSQL + PostGIS |
-| Authentication | JWT, bcrypt, Speakeasy (TOTP) |
-| Frontend | Vanilla JavaScript, Bootstrap 5, Leaflet.js |
-| Email | Nodemailer |
-| File Handling | Multer |
-
----
-
-## System Requirements
-
-### For Localhost (Local Development)
-
-- **Node.js** v18 or higher (v22+ recommended)
-- **PostgreSQL** v13 or higher + **PostGIS** extension
-- **npm**
-- **pgAdmin 4** — Required for running SQL queries on your local machine. Download from [pgadmin.org](https://www.pgadmin.org/download/).
-- **OS:** Windows, Linux, or macOS
-
-> **Note for localhost users:** All SQL operations in this guide (creating databases, running table scripts, adding data) are performed through the **pgAdmin 4** graphical interface. Instructions below describe exactly where to click in pgAdmin 4.
-
-### For Production (Ubuntu Server)
-
-- **Ubuntu** 22.04 or 24.04 LTS
-- **A registered domain name** — Required to obtain an SSL certificate. Without a domain, HTTPS/SSL cannot be configured.
-- All other dependencies (Node.js, PostgreSQL, Nginx, etc.) are installed automatically by the setup script.
-
-> **Note for production users:** All SQL operations on Ubuntu Server are performed through the **terminal** (psql command-line tool). There is no graphical interface on the server.
-
-#### PostgreSQL Installation (Localhost only)
-
-**Linux (Ubuntu/Debian):**
-```bash
-sudo apt update
-sudo apt install postgresql postgresql-contrib postgis
-sudo systemctl start postgresql
-sudo systemctl enable postgresql
+```powershell
+docker compose -f docker-compose.app.yml up --build
 ```
 
-**macOS:**
-```bash
-brew install postgresql postgis
-brew services start postgresql
-```
+The app is then available at `http://localhost:3000`.
 
-**Windows:** Download and install from [postgresql.org](https://www.postgresql.org/download/windows/). Install PostGIS via Stack Builder.
+### Docker, GitHub Actions and Render screenshots
 
-#### pgAdmin 4 Installation (Localhost only)
+![](images/ss/docker\_compose.png)
 
-Download and install pgAdmin 4 from [pgadmin.org/download](https://www.pgadmin.org/download/). It is available for Windows, macOS, and Linux.
+![](images/ss/github\_actions\_ci.png)
 
-After installation, open pgAdmin 4 and connect to your local PostgreSQL server:
-1. In the left panel, right-click **Servers** → **Register** → **Server**
-2. Under the **General** tab, give it a name (e.g. `Local`)
-3. Under the **Connection** tab: Host = `127.0.0.1`, Port = `5432`, Username = `postgres`
-4. Enter your PostgreSQL password and click **Save**
+![](images/ss/render\_auto\_deploy.png)
 
----
+## JMeter results
 
-## Environment Variables
+I tested the local server with 2, 10, 50 and 100 virtual users. Each user repeated the same four requests 10 times, fetching the home page, the app configuration, the weather layer script and the event list.
 
-Create a `.env` file in the project root directory. Parameters marked as **hardcoded** do not need to be added to `.env` — they are set automatically in the application code.
+|Total requests|Errors|Average response time|95th percentile|Requests per second|
+|-:|-:|-:|-:|-:|
+|6,480|0|3 ms|6 ms|97.82|
 
-```env
-# ── SERVER ──
-PORT=3000                                          # Port the application runs on
-                                                   # Example: PORT=3000
-CORS_ORIGIN=http://localhost:3000                  # Comma-separated list of allowed frontend origins
-                                                   # Example (production): CORS_ORIGIN=https://yourdomain.com
+I measured how long the local server took to respond. These results exclude the time it takes to fetch data from Open Meteo and draw the map in the browser.
 
-# ── POSTGRESQL DATABASE ──
-PGUSER=postgres                                    # PostgreSQL username
-PGPASSWORD=your_password                           # Enter your PostgreSQL password
-PGDATABASE=dide_db                                 # Enter your Name of the database
-PGPOOL_MAX=150                                     # Max number of DB connections in the pool
-                                                   
+### JMeter screenshots and files
 
-# ── JWT SECURITY ──
-JWT_SECRET=dev-secret                              # Secret key used to sign JWT tokens — must be a long random string in production
-                                                   #You can write whatever you want in this section, but write something that's not easily guessable.
-                                                   # Example: JWT_SECRET=xK9#mP2$qL8vRn5wYz
-# ── EMAIL VERIFICATION ──
-VERIFY_EMAIL_TEXT=terms_conditions.html            # HTML file displayed during email verification
-                                                   # Example: VERIFY_EMAIL_TEXT=terms_conditions.html
-# ── SMTP EMAIL ──
-SMTP_HOST=smtp.gmail.com                           # SMTP server hostname
-SMTP_PORT=587                                      
-SMTP_USER=your@gmail.com                           # Enter Sender email address
-SMTP_PASS=app_password                             # SMTP password or Gmail App Password  Example: SMTP_PASS=abcdefghijklmnop
-SMTP_FROM_NAME=DiDe                                # Display name shown in the From field of outgoing emails
-SMTP_FROM_EMAIL=your@gmail.com                     # Enter the same Sender email address
-                                                  
-# ── SITE SETTINGS ──
-SITE_TITLE=DiDe                                    # Browser tab title and page heading
-SITE_LOGO_URL=/DiDe-Logo.png                       # Path to the logo 
+Test plan · `performance/dide-weather-load.jmx`  
+Results · `performance/results/summary.csv` and `performance/results/aggregate.csv`
 
-# ── ALLOWED EMAIL DOMAINS FOR REGISTRATION ──
-ALLOWED_EMAIL_DOMAIN=                              # Semicolon-separated list of allowed email domains; leave empty to allow all
-                                                   # Example: ALLOWED_EMAIL_DOMAIN=hacettepe.edu.tr;gmail.com
-# ── MAP SETTINGS ──
-MAP_INITIAL_LAT=45.4642                            # Map center latitude on first load for Milano (45.4642)
-MAP_INITIAL_LNG=9.1900                             # Map center longitude on first load for Milano (9.1900)
-MAP_INITIAL_ZOOM=12                                # Initial zoom level (1 = world, 12= Campus, 18 = street level)
+![](images/ss/jmeter\_summary.png)
 
-# ── LANGUAGE SETTING ──
-DEFAULT_LANG=IT                                    # Default UI language; must match a file name in the i18n/ folder  
-                                                   # Example: TR, IT
-# ── CASE STUDY (RASTER LAYER) ──
-CASE_STUDY=Milano                                  # Folder name under case_study/; TIF files are read from case_study/<CASE_STUDY>/raw_data/Raster/
-                                                   # Example: CASE_STUDY=Ankara  → reads from case_study/Ankara/raw_data/Raster/
-# ── GIS / AGGREGATION SETTINGS ──
-AGGREGATION_LAYER=                                 # PostGIS table name for the aggregation/hexagonal grid layer; leave empty to disable
-                                                   # Example: AGGREGATION_LAYER=h3_milan
-Display_Attribute=                                 # Column(s) shown in the aggregation grid info popup (semicolon-separated)
-                                                   # Example: Display_Attribute=h3_index;district_name
+![](images/ss/jmeter\_aggregate.png)
 
-# ── QFIELD SYNC ──
-QFIELD_SYNC_ROOT=                                  # Absolute path to the QField sync folder; leave empty to disable
-                                                   # Example: QFIELD_SYNC_ROOT=/var/www/dide/qfield-sync
+## AI usage report
 
-                                                   
-# Restrict GNSS? False: Data input by clicking on the map is okay.
-restrictGNSS=False
+### How did I use AI and what did I learn?
 
-OPEN_DATA=False
-LICENSE_CITIZEN=citizen_license.txt
-LICENSE_EXPERT=expert_license.txt
-LICENSE_SUPERVISOR=expert_license.txt
+I first used AI to map out the project and break the work into smaller tasks. I then matched each step of my plan to the assignment requirements. As I worked through the steps, I shared my results with AI, including what worked and what went wrong. That way, if I got stuck, it already knew what I had tried and could help me figure out where things had gone wrong and why.
 
-EMAIL_ENCRYPTION_KEY=cbd22be5476baa21cd11402858bfdde4699d022d90ad83b9246f5f9936fd341e
+We ended up double checking each other’s work. AI pointed out mistakes in what I was doing, and I checked its suggestions against what I wanted the project to do. When something didn’t work as I expected, I explained what needed to change.
 
-# ? (EVENT_TYPE_VALIDITY_UNITS=days;months;seconds)
-EVENT_TYPE_VALIDITY_UNITS=seconds
-```
+For example, the weather layer was supposed to fetch data for all of Türkiye, but I got an error when I opened the app on Render. I asked AI for help, and we narrowed the coverage to Ankara. When I tested its first solution with my demo data, I noticed that parts of Ankara still had no weather information on the map. I wanted the layer to cover the entire province, so I pointed out the gaps and we adjusted the layer to cover those areas. My last prompt below is a good example of how I gave that feedback.
 
-> **For Gmail users:** Enable 2-Step Verification in your Google Account, then generate an App Password at [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords) and use it as `SMTP_PASS`.
 
----
 
-## Quick Start — Localhost
+Examples of prompts I sent to AI  
 
-Follow these steps in order to clone the project and run it on your local machine.
+* “What do we still have left to do for the assignment? Here’s the assignment brief.”
+* “We could also limit it to Ankara.”
+* “It works, but it doesn’t cover all of Ankara. If we can’t do it for all of Türkiye, let’s at least cover all of Ankara.”
 
-### Step 1: Clone the Repository
+## References
 
-```bash
-git clone https://github.com/Digital-Detectives-of-Environment/DiDe-Web.git
-cd DiDe-Web/
-```
-
-### Step 2: Install NPM Packages
-
-```bash
-npm install
-```
-
-### Step 3: Create the Database and Core Tables (pgAdmin 4)
-
-All database operations on localhost are done through **pgAdmin 4**.
-
-**3a — Create the database:**
-1. Open pgAdmin 4 and connect to your local server
-2. In the left panel, right-click **Databases** → **Create** → **Database**
-3. Enter `dide_db` as the database name and click **Save**
-
-
-**3b — Create the core tables:**
-1. In pgAdmin 4, with `dide_db` selected, open the **Query Tool**
-2. Click **File** → **Open File** in the Query Tool toolbar
-3. Navigate to `docs/initial_setup/1_database_tables.sql` and open it
-4. Click **▶ Execute** (or press `F5`) to run the script
-
-This creates the `users`, `event_type`, and `event` tables.
-
-### Step 4: Create the `.env` File
-
-Create a `.env` file in the project root directory. For all parameters and their descriptions, see the [Environment Variables](#environment-variables) section above.
-
-### Step 5: Start the Application
-
-```bash
-npm start
-```
-
-Open your browser and navigate to `http://localhost:3000`. The system will be up and running.
-
----
-
-## Adding Supervisors and Users
-
-When the system is first installed, there are no users. Users and supervisors must be added manually.
-
-### Adding Regular Users
-
-**Method 1 — Via the Registration Screen:**
-Go to the site and click the **Sign Up** button to create a new user.
-
-**Method 2 — Batch SQL Import:**
-
-*On localhost (pgAdmin 4):*
-1. Open pgAdmin 4 → select `dide_db` → open the **Query Tool**
-2. Click **File** → **Open File**, navigate to `docs/initial_setup/2_example_experts.sql`, and open it
-3. Click **▶ Execute** to run. This adds 8 test users (default password: `12345Aa`).
-
-*On Ubuntu Server (terminal):*
-```bash
-sudo -u postgres psql -d dide_db -f "docs/initial_setup/2_example_experts.sql"
-```
-
-**Method 3 — Manual SQL:**
-
-*On localhost (pgAdmin 4):*
-1. Open pgAdmin 4 → select `dide_db` → open the **Query Tool**
-2. Paste the SQL below and click **▶ Execute**:
-
-```sql
-INSERT INTO public.users (username, password_hash, role, email, email_verified, is_verified, is_active)
-VALUES (
-  'your_username',
-  crypt('YourPassword123.', gen_salt('bf', 10)),
-  'user',
-  'example@email.com',
-  true, true, true
-);
-```
-
-*On Ubuntu Server (terminal):*
-```bash
-sudo -u postgres psql -d dide_db -c "
-INSERT INTO public.users (username, password_hash, role, email, email_verified, is_verified, is_active)
-VALUES (
-  'your_username',
-  crypt('YourPassword123.', gen_salt('bf', 10)),
-  'user',
-  'example@email.com',
-  true, true, true
-);"
-```
-
-### Adding a Supervisor
-
-Supervisor accounts require **two-factor authentication (2FA)**, so the creation process is different:
-
-**Step 1 — Generate a 2FA secret code:**
-```bash
-node "docs/initial_setup/generate-2fa-secret.js"
-```
-Note down the BASE32 code from the output.
-
-**Step 2 — Add the supervisor to the database:**
-
-*On localhost (pgAdmin 4):*
-1. Open pgAdmin 4 → select `dide_db` → open the **Query Tool**
-2. Paste the SQL below (replace the placeholder values) and click **▶ Execute**:
-
-```sql
-INSERT INTO public.users (
-    username, password_hash, role, name, surname, email,
-    email_verified, is_verified, is_active,
-    two_factor_secret, two_factor_enabled
-) VALUES (
-    'supervisor_name',
-    crypt('StrongPassword123.', gen_salt('bf', 10)),
-    'supervisor',
-    'FirstName', 'LastName', 'supervisor@example.com',
-    TRUE, TRUE, TRUE,
-    'GENERATED_BASE32_CODE',
-    TRUE
-);
-```
-
-*On Ubuntu Server (terminal):*
-```bash
-sudo -u postgres psql -d dide_db -c "
-INSERT INTO public.users (
-    username, password_hash, role, name, surname, email,
-    email_verified, is_verified, is_active,
-    two_factor_secret, two_factor_enabled
-) VALUES (
-    'supervisor_name',
-    crypt('StrongPassword123.', gen_salt('bf', 10)),
-    'supervisor',
-    'FirstName', 'LastName', 'supervisor@example.com',
-    TRUE, TRUE, TRUE,
-    'GENERATED_BASE32_CODE',
-    TRUE
-);"
-```
-
-**Step 3 — Set up the Authenticator app:**
-Enter the BASE32 code into Google Authenticator or a similar app on the supervisor's phone. A 6-digit verification code from this app will be required during login.
-
-For detailed examples, see the `4_adding_a_supervisor.sql` explanation in [docs/README.md](docs/README.md).
-
----
-
-## Production Deployment — Ubuntu Server
-
-Follow these steps to deploy DiDe in a production environment on Ubuntu 22.04/24.04 LTS.
-
-### 1. Connect to the Server
-
-```bash
-ssh -i your-key.pem ubuntu@SERVER_IP
-```
-
-### 2. Prepare the Project Directory
-
-```bash
-sudo mkdir -p /var/www/dide
-sudo chown -R ubuntu:ubuntu /var/www/dide
-cd /var/www/dide
-sudo apt update && sudo apt install -y git
-git clone https://github.com/Digital-Detectives-of-Environment/DiDe-Web.git
-cd DiDe-Web
-```
-
-### 3. Create the `.env` File
-
-```bash
-nano .env
-```
-
-Create your `.env` file using the parameters described in the [Environment Variables](#environment-variables) section above. Key values to update for production:
-
-- `CORS_ORIGIN=https://yourdomain.com`
-- `JWT_SECRET=a-very-strong-random-key`
-
-
-
-### 4. Run the Automated Setup Script
-
-```bash
-chmod +x "docs/initial_setup/install_dide.sh"
-sudo bash "docs/initial_setup/install_dide.sh"
-```
-
-The script will automatically:
-- Update the system and install Node.js 22, PostgreSQL, PostGIS, Nginx, UFW
-- Read database information from `.env` and create the database and tables
-- Install NPM packages
-- Start the application with PM2
-- Configure Nginx as a reverse proxy (port 80 → application port)
-
-### 5. Post-Installation Checks
-
-```bash
-pm2 status
-```
-
-### 6. SSL Certificate (HTTPS)
-
-DiDe uses **Let's Encrypt** with **Certbot** to obtain a free SSL/TLS certificate. Let's Encrypt is a free, automated certificate authority — it issues certificates based on domain ownership verification. This means **you must have a registered domain name** pointing to your server's IP address before running these commands.
-
-#### If you have never obtained a certificate before
-
-Run the following two commands. After the first completes, **close and reopen your terminal** before running the second:
-
-```bash
-sudo apt update && sudo apt install -y snapd && sudo snap install core && sudo snap refresh core
-```
-
-```bash
-sudo snap install --classic certbot && sudo ln -sf /snap/bin/certbot /usr/bin/certbot && sudo certbot --nginx -d yourdomain.com
-```
-
-Certbot will automatically detect your Nginx configuration and configure HTTPS. The certificate is valid for 90 days and **renews automatically** via a system timer.
-
-After obtaining the certificate, your site will be accessible at `https://yourdomain.com`. The `COOKIE_SECURE` flag is handled automatically by the application — no `.env` change is needed.
-
-#### If a certificate already exists (re-activating)
-
-If a certificate was previously obtained but your Nginx configuration does not reflect it (e.g. after a server rebuild), run the following command to apply the existing certificate to Nginx without requesting a new one:
-
-```bash
-sudo certbot install --nginx -d yourdomain.com
-```
-
----
-
-## Data Integration — Case Study
-
-While the system is running, you can integrate study area-specific data (buildings, roads, H3 grid, etc.) into the system. All study area data is kept in the `case_study/` folder.
-
-> The steps below apply to both **localhost** and **production**. SQL execution method differs by environment — use pgAdmin 4 on localhost, and the terminal on Ubuntu Server.
-
-### Adding Existing Data
-
-**1. Run the SQL files in the database:**
-
-*On localhost (pgAdmin 4):*
-1. Open pgAdmin 4 → select `dide_db` → open the **Query Tool**
-2. Click **File** → **Open File**, navigate to the SQL file, and open it
-3. Click **▶ Execute** to run
-
-```
-case_study/Milano/existing_data/buildings.sql
-case_study/Milano/existing_data/roads.sql
-```
-
-*On Ubuntu Server (terminal):*
-```bash
-sudo -u postgres psql -d dide_db -f case_study/Milano/existing_data/buildings.sql
-sudo -u postgres psql -d dide_db -f case_study/Milano/existing_data/roads.sql
-```
-
-**2.** Log in as a Supervisor → **Administration Panel** → **Existing Data** tab.
-
-**3.** Select the added tables and configure their visibility:
-- **Public** → visible to everyone without logging in
-- **Private** → visible only to logged-in users
-
-### Adding the Aggregation Layer
-
-**1. Run the H3 SQL file:**
-
-*On localhost (pgAdmin 4):*
-1. Open pgAdmin 4 → select `dide_db` → open the **Query Tool**
-2. Click **File** → **Open File**, navigate to `case_study/Milano/aggregation_layer/h3_milan.sql`, and open it
-3. Click **▶ Execute** to run
-
-*On Ubuntu Server (terminal):*
-```bash
-sudo -u postgres psql -d dide_db -f case_study/Milano/aggregation_layer/h3_milan.sql
-```
-
-**2.** Update the `.env` file:
-```env
-AGGREGATION_LAYER=h3_milan
-Display_Attribute=h3_index
-```
-
-**3.** Restart the application:
-```bash
-# Localhost
-npm start
-
-# Ubuntu Server
-pm2 restart dide
-```
-
-For details, see [case_study/README.md](case_study/README.md).
-
----
-
-## WFS Service Setup
-
-To set up a WFS (Web Feature Service) with GeoServer in a production environment, use the `GEOSERVER_WFS_setup.sh` script in the project root directory.
-
-### Prerequisites
-
-- DiDe must be running in a production environment (Nginx + PM2 active)
-- The `.env` file must be configured
-
-### Setup Steps
-
-**1. Run the script:**
-```bash
-sudo bash GEOSERVER_WFS_setup.sh \
-  --env-file /var/www/dide/DiDe-Web/.env \
-  --gs-admin-user admin \
-  --gs-admin-pass geoserver
-```
-
-> **Important:** The `--gs-admin-pass` value above is the initial GeoServer admin password used during setup. After installation is complete, **change this password immediately** through the GeoServer web interface: open `http://YOUR_SERVER_IP/geoserver/` in a browser → log in with your admin credentials → **Security** → **Users, Groups, Roles** → edit the `admin` user → set a new strong password.
-
-### What the Script Does
-
-- Installs **Java 17 (JRE)**
-- Downloads, installs, and creates a systemd service for **GeoServer**
-- Creates a **Flask/Gunicorn**-based authentication service (authenticates WFS requests against DiDe users)
-- Adds WFS location blocks to the **Nginx** configuration (`/wfs`, `/geoserver/wfs`)
-- Creates a **PostGIS datastore** in GeoServer
-- Publishes the `event` table (active events) as a **WFS layer**
-
-### WFS Access
-
-After setup:
-
-```bash
-# GeoServer admin panel (in browser):
-https://SERVER_IP/geoserver/
-
-# WFS GetCapabilities (GeoServer UI — no auth):
-https://SERVER_IP/geoserver/wfs?service=WFS&request=GetCapabilities
-
-# WFS with DiDe user authentication (Basic Auth):
-curl -u "username:password" "https://SERVER_IP/wfs?service=WFS&request=GetCapabilities"
-```
-
-WFS is protected by the credentials of active users with the `supervisor` role in the DiDe database. You can connect from QGIS or other GIS software using Basic Auth.
-
----
-
-## Security
-
-- Passwords hashed with **bcrypt** (10 salt rounds)
-- **JWT** token-based authentication
-- **2FA / TOTP** support for Supervisor accounts
-- **Email verification** system
-- **SQL injection protection** via parameterized queries
-- **CORS** configuration
-- **File upload** security checks
-
-**Production recommendations:**
-- Always change `JWT_SECRET` to a strong random value
-- Use HTTPS — obtain an SSL certificate with Certbot (see [SSL Certificate](#6-ssl-certificate-https))
-- Never commit your `.env` file to version control
-- Use a strong PostgreSQL password
-- Configure the server firewall (UFW)
-- Change the default GeoServer admin password after setup
-
----
-
-## Project Structure
-
-```
-dide/
-├── index.js                    ← Main server file (Express.js)
-├── package.json                ← NPM dependencies
-├── .env                        ← Environment variables (must be created — never commit)
-├── GEOSERVER_WFS_setup.sh      ← WFS service setup script
-├── i18n/                       ← Multi-language translation files
-│   ├── main.js                 ← i18n manager
-│   ├── TR.js                   ← Turkish translation
-│   ├── EN.js                   ← English translation
-│   └── IT.js                   ← Italian translation
-├── public/                     ← Frontend files
-│   ├── index.html              ← Main page
-│   ├── app.js                  ← Frontend application logic
-│   ├── index.css               ← Stylesheet
-│   ├── uploads/                ← User uploads (photos/videos)
-│   └── *.svg, *.png            ← Icon and logo files
-├── case_study/                 ← Study area data
-│   └── Milano/                 ← Example: Milan study area (set via CASE_STUDY in .env)
-│       ├── existing_data/      ← SQL data files
-│       ├── raw_data/           ← Raw data (Vector + Raster TIF files)
-│       └── aggregation_layer/  ← aggregation layer files
-├── docs/                       ← Documentation and setup files
-│   ├── initial_setup/          ← Initial setup SQL and scripts
-│   └── img/                    ← Documentation images
-└── qfield-DiDe/                ← QField mobile integration files
-```
-
----
-
-## License
-
-This project is distributed under the [GNU General Public License v3.0](LICENSE).
-
----
-
-<div align="center">
-
-
-</div>
-=======
-# GMT458-Final-Project-DiDE
->>>>>>> f9c8b80fdbf87a3a44210d82f4b835f37bbbded4
+1. Tian, X., ten Veldhuis, M. C., Schleiss, M., Bouwens, C., \& van de Giesen, N. (2019). [Critical rainfall thresholds for urban pluvial flooding inferred from citizen observations](https://doi.org/10.1016/j.scitotenv.2019.06.355). *Science of the Total Environment, 689*, 258–268.
+2. Young, A., Bhattacharya, B., \& Zevenbergen, C. (2021). [A rainfall threshold-based approach to early warnings in urban data-scarce regions: A case study of pluvial flooding in Alexandria, Egypt](https://doi.org/10.1111/jfr3.12702). *Journal of Flood Risk Management, 14*(2), e12702.
+3. Jeuring, J., Samuelsen, E. M., Lamers, M., Müller, M., Hjøllo, B. Å., \& Bertino, L. (2024). [Map-based ensemble forecasts for maritime operations: An interactive usability assessment with decision scenarios](https://doi.org/10.1175/WCAS-D-23-0076.1). *Weather, Climate, and Society, 16*(1), 235–256.
